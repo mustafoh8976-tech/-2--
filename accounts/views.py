@@ -1,47 +1,82 @@
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from django.contrib.auth.models import User
 from django.contrib.auth import authenticate
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
-from .serializers import LoginSerializer, LogoutSerializer, RegisterSerializer
 
 
-class RegisterAPIView(APIView):
+
+@api_view(['POST'])
+def create_accoun_api_vievs(request):
+    username = request.data.get('username')
+    password = request.data.get('password')
+    password2 = request.data.get('password2')
+
+    if not username or not password or password != password2:
+        return Response({'message':'Заполни все поля и проверь пароли'})
+
+    user = User.objects.filter(username=username).exists()
+
+    if user:
+        return Response({'message':'Такой ник уже занят'})
+
+    User.objects.create_user(username=username, password=password)
+
+    return Response({'message':'Аккаунт создан, теперь можешь войти'})
+
+
+
+
+
+class LoginAPIview(APIView):
     def post(self, request):
-        serializer = RegisterSerializer(data=request.data)
-        if serializer.is_valid():
-            serializer.save()
-            return Response({'message': 'вы успешно зарегистрированы'}, status=201)
-        return Response(serializer.errors, status=400)
+        username = request.data.get("username")
+        password = request.data.get("password")
+
+        if not username or not password:
+            return Response({'message':'Введи ник и пароль'})
+
+        user = authenticate(request, username=username, password=password)
+
+        if user is not None:
+            refresh = RefreshToken.for_user(user=user)
+            return Response({
+                'access': str(refresh.access_token),
+                'refresh': str(refresh)
+            })
+        return Response({'message':'Неверный ник или пароль'})
 
 
-class LoginAPIView(APIView):
+class RefreshTokenAPIView(APIView):
     def post(self, request):
-        serializer = LoginSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
-        user = authenticate(
-            email=serializer.validated_data['email'],
-            password=serializer.validated_data['password'],
-        )
-        if user is None:
-            return Response({'error': 'неверный email или пароль'}, status=400)
-        refresh = RefreshToken.for_user(user)
-        return Response({
-            'refresh': str(refresh),
-            'access': str(refresh.access_token),
-        })
+        serializer = TokenRefreshSerializer(data=request.data)
+        try:
+            if not serializer.is_valid():
+                return Response({'message':'Отправь refresh токен'})
+        except Exception:
+            return Response({'message':'Токен неверный или уже не работает'})
+        return Response(serializer.validated_data)
+
+
+
+
 
 
 class LogoutAPIView(APIView):
     permission_classes = [IsAuthenticated]
+
     def post(self, request):
-        serializer = LogoutSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
+        token = request.data.get("refresh")
+        if not token:
+            return Response({'message':'Отправь refresh токен'})
         try:
-            RefreshToken(serializer.validated_data['refresh']).blacklist()
-        except TokenError:
-            return Response({'error': 'токен неверный или уже недействителен'}, status=400)
-        return Response({'message': 'вы успешно вышли'})
+            refresh = RefreshToken(token)
+        except Exception:
+            return Response({'message':'Токен неверный или уже не работает'})
+        if str(refresh['user_id']) != str(request.user.id):
+            return Response({'message':'Это не твой токен'})
+        refresh.blacklist()
+        return Response({'message':'Ты вышел из аккаунта'})
