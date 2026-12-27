@@ -4,9 +4,8 @@ from .managers import CustomUserManager
 
 
 class CustomUser(AbstractUser):
-    username = None
-    email = models.EmailField(max_length=150,unique=True)
+    email = models.EmailField(max_length=150,unique=True, null=True, blank=True)
     
     objects = CustomUserManager()
-    REQUIRED_FIELDS = []
-    USERNAME_FIELD = 'email'
+    REQUIRED_FIELDS = ['email']
+    USERNAME_FIELD = 'username'
